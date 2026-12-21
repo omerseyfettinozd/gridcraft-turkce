@@ -1,0 +1,51 @@
+[package]
+name = "gridcraft-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GridCraft on Android: the real engine and egui shell on winit's NativeActivity backend"
+publish = false
+
+# `build-apk.sh` packs this cdylib as the APK's lib/arm64-v8a/libgridcraft.so; the name is what
+# `android.app.lib_name` in android/AndroidManifest.xml and `System.loadLibrary` in
+# MainActivity.java point at, so it must not change on its own.
+[lib]
+name = "gridcraft"
+crate-type = ["cdylib"]
+
+# Omit `[lints] workspace = true`: the workspace forbids unsafe_code, which trips on the
+# `#[unsafe(no_mangle)]` entry point this crate needs, and nothing else here wants the lints.
+[dependencies]
+egui = { workspace = true }
+log = { workspace = true }
+
+# The app itself only builds for Android (winit is built here without any desktop backend); on
+# other targets the crate is empty apart from the platform-neutral modules' unit tests.
+[target.'cfg(target_os = "android")'.dependencies]
+gridcraft-engine = { workspace = true }
+gridcraft-ui-egui = { workspace = true }
+serde_json = { workspace = true }
+
+# `android-native-activity` is the whole reason this builds: without a backend feature,
+# `android-activity` is pulled with no backend and eframe fails with `file not found for module
+# activity_impl` plus `Either "game-activity" or "native-activity" must be enabled as features` —
+# a missing feature, not a code problem.
+#
+# `accesskit` is deliberately absent, and here it is unreachable: GridCraft's `ui-egui` has no
+# eframe dependency at all (the desktop shell is the eframe user), so this is the only eframe in
+# the graph and it never asks for accesskit — which eframe `compile_error!`s alongside
+# `android-native-activity`, because egui's accesskit integration on Android goes through the
+# GameActivity backend while this packages NativeActivity. The same situation VectorCraft and
+# WordCraft were in; PhotoCraft's shell, whose `ui-egui` did depend on eframe, needed the
+# target-gated second declaration instead.
+#
+# The android-* features are inert elsewhere (winit only binds android-activity under
+# cfg(target_os = "android")), so the host workspace is unaffected.
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "android-native-activity"] }
+# Needed to name `AndroidApp` for `NativeOptions::android_app`; eframe does not re-export winit.
+# Pinned to the exact version eframe/egui-winit build against.
+winit = { version = "=0.30.13", default-features = false, features = ["android-native-activity"] }
+
+# Packaging (manifest, permissions, theme, signing) lives in android/AndroidManifest.xml and
+# build-apk.sh, which also compiles the Java activity that cargo-apk could not include.
